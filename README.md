@@ -1,0 +1,56 @@
+# RadioFreeMareep
+
+A small GUI for building `.m3u` playlists. The playlist is on the left and a folder browser is on the right.
+
+## Using it
+
+- **New…** picks where a new playlist will be saved. **Open…** loads an existing one. The last playlist is reopened on the next run.
+- **Adding tracks:** double-click a file in the browser, or drag it onto the playlist. Drag lands it exactly where the insertion line shows. Files dropped from Explorer or a file manager are added too.
+- **Importing a playlist:** adding an `.m3u` file this way copies its entries into the current playlist. Paths are rewritten relative to the current playlist.
+- **Reordering:** drag tracks within the playlist.
+- **Removing:** select tracks and press **Del** or **Backspace**, or click the faint 🗑 at the end of the row under the mouse.
+- **Selecting:** **Click**, **Ctrl-click** and **Shift-click** select several items, in either pane. Up/Down (with Shift) and Ctrl+A also work.
+- **Browser keys:** **Enter** opens a folder or adds the selected files. **Backspace** goes up a folder. **F5** refreshes. You can also type a path into the box at the top.
+- **Saving:** **Ctrl+S** saves, **Ctrl+O** opens and **Ctrl+N** creates a new playlist. If there are unsaved changes, you're asked before switching playlists or quitting.
+
+Folders are never added wholesale. Tracks whose files don't exist are shown in red.
+
+## File format
+
+The output is the simplest possible m3u:
+
+- UTF-8, no byte-order mark, LF line endings.
+- One path per line, relative to the playlist's folder, always with forward slashes.
+
+When reading, `#` lines (such as `#EXTM3U` and `#EXTINF`) and blank lines are skipped. Backslashes are accepted. Files that aren't valid UTF-8 are read as Latin-1.
+
+A track that can't be expressed as a relative path is refused with a warning. That happens on Windows when the track is on a different drive from the playlist.
+
+Supported audio extensions are in `AUDIO_EXTENSIONS` in `src/m3u.rs`.
+
+## Remembered settings
+
+The last browser folder, playlist folder, playlist and window size are stored in:
+
+- Windows: `%APPDATA%\RadioFreeMareep\config.json`
+- Linux: `~/.config/RadioFreeMareep/config.json`
+
+## Building
+
+The app uses Rust and [egui](https://github.com/emilk/egui) and produces a single executable with nothing to install.
+
+```bash
+cargo build --release
+```
+
+To cross-compile the Windows EXE from Linux:
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+sudo apt install gcc-mingw-w64-x86-64
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+GitHub Actions builds both platforms on every push; the binaries are listed under the run's **Artifacts**. Pushing a `v*` tag attaches the binaries to a GitHub release.
+
+On Linux the native file dialogs go through the XDG desktop portal, which a normal GNOME or KDE desktop provides.
