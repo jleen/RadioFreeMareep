@@ -52,6 +52,62 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<Item>> {
     Ok(items)
 }
 
+/// Every folder, audio file and playlist under a search root, for
+/// as-you-type filtering. Built once (on a background thread) and kept.
+pub struct Index {
+    /// Lowercased file name, and the item with its name set to the path
+    /// relative to the root.
+    entries: Vec<(String, Item)>,
+}
+
+impl Index {
+    /// Walks the tree depth-first in display order, so results come out
+    /// grouped by folder. Unreadable folders are skipped, and symlinked
+    /// folders are listed but not entered, so loops can't happen.
+    pub fn build(root: &Path) -> Self {
+        fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(String, Item)>) {
+            let Ok(items) = list_dir(dir) else { return };
+            for mut item in items {
+                let lower = item.name.to_lowercase();
+                let enter = item.kind == Kind::Dir
+                    && depth < 64
+                    && !std::fs::symlink_metadata(&item.path).is_ok_and(|m| m.is_symlink());
+                let rel = item.path.strip_prefix(root).unwrap_or(&item.path);
+                item.name = rel
+                    .iter()
+                    .map(|c| c.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let path = item.path.clone();
+                out.push((lower, item));
+                if enter {
+                    walk(root, &path, depth + 1, out);
+                }
+            }
+        }
+        let mut entries = Vec::new();
+        walk(root, root, 0, &mut entries);
+        Self { entries }
+    }
+
+    /// Items whose file name contains `query` (ignoring case), at most
+    /// `limit` of them, plus the total number of matches.
+    pub fn search(&self, query: &str, limit: usize) -> (Vec<Item>, usize) {
+        let q = query.to_lowercase();
+        let mut found = Vec::new();
+        let mut total = 0;
+        for (name, item) in &self.entries {
+            if name.contains(&q) {
+                total += 1;
+                if found.len() < limit {
+                    found.push(item.clone());
+                }
+            }
+        }
+        (found, total)
+    }
+}
+
 /// Drive roots, shown when going "up" from a drive root on Windows.
 #[cfg(windows)]
 pub fn list_drives() -> Vec<Item> {
@@ -121,5 +177,41 @@ mod tests {
             v,
             vec!["a", "B", "Track 1", "track 2", "track 02b", "Track 10"]
         );
+    }
+
+    #[test]
+    fn index_search() {
+        let root = std::env::temp_dir().join(format!("rfm_index_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["Beatles/Abbey Road", "Kinks", ".hidden"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        for f in [
+            "Beatles/Abbey Road/01 Come Together.mp3",
+            "Beatles/Abbey Road/cover.jpg",
+            "Kinks/Lola.flac",
+            "beat it.mp3",
+            ".hidden/beat.mp3",
+        ] {
+            std::fs::write(root.join(f), "").unwrap();
+        }
+        let idx = Index::build(&root);
+        let names = |q, limit| {
+            let (items, total) = idx.search(q, limit);
+            (items.into_iter().map(|i| i.name).collect::<Vec<_>>(), total)
+        };
+        assert_eq!(
+            names("BEAT", 10),
+            (vec!["Beatles".into(), "beat it.mp3".into()], 2)
+        );
+        assert_eq!(names("beat", 1), (vec!["Beatles".into()], 2));
+        assert_eq!(
+            names("e t", 10),
+            (vec!["Beatles/Abbey Road/01 Come Together.mp3".into()], 1)
+        );
+        // Only file names match, not the folders above them.
+        assert_eq!(names("kinks/", 10).1, 0);
+        assert_eq!(names("cover", 10).1, 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -5,7 +5,7 @@ A small Rust + egui (eframe 0.38) GUI for building `.m3u` playlists. The playlis
 ## Layout
 
 - `src/m3u.rs`: path arithmetic (`normalize`, `relative_path`), m3u parsing and writing, and the `Playlist` model (insert, move, remove, import). No GUI code. Most unit tests live here.
-- `src/browser.rs`: directory listing, natural sort, and the Windows drive list.
+- `src/browser.rs`: directory listing, natural sort, the search index, and the Windows drive list.
 - `src/config.rs`: remembered state, stored as JSON in `dirs::config_dir()/RadioFreeMareep/config.json`.
 - `src/app.rs`: all the GUI code. Rows are custom-painted (`list_row`).
 
@@ -16,6 +16,7 @@ A small Rust + egui (eframe 0.38) GUI for building `.m3u` playlists. The playlis
 - **Display:** tracks are shown as their relative path. Don't read audio metadata.
 - **No whole-folder adds.** Don't add folders by drag or double-click; it makes a mess when done by accident. Multi-select (Shift/Ctrl-click) is the way to add many files.
 - **m3u import:** adding an `.m3u` copies its entries into the current playlist, rewritten relative to the current playlist's folder. It's a copy, not a reference.
+- **Search:** substring match on file and folder names under a remembered root, set with the 📌 button. The tree is indexed once on a background thread (`browser::Index`), so typing only filters in memory. Results are capped at 100 and replace the browser list, so they behave like a folder listing. "Back to results" is clicking the search box again, not a separate Back button: Up always means the parent folder, and is disabled while results are shown.
 - **Saving:** explicit save (Ctrl+S), with a Save / Don't save / Cancel prompt before switching playlists or quitting.
 - **New playlist:** "New…" picks the file location first, because the relative paths need it. The file isn't written until the user saves.
 - **Startup:** reopen the last playlist.

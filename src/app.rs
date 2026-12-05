@@ -3,17 +3,20 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::{
     self, Color32, Id, Key, KeyboardShortcut, Modifiers, PointerButton, Rect, Sense, Stroke,
     TextStyle, TextWrapMode, Vec2, WidgetText,
 };
 
-use crate::browser::{self, Item, Kind};
+use crate::browser::{self, Index, Item, Kind};
 use crate::config::Config;
 use crate::m3u::{self, Playlist};
 
 const APP_NAME: &str = "RadioFreeMareep";
+/// Search results beyond this many aren't shown.
+const SEARCH_LIMIT: usize = 100;
 
 // ---------------------------------------------------------------- selection
 
@@ -119,16 +122,36 @@ struct Browser {
     sel: Selection,
     path_edit: String,
     error: Option<String>,
+    search: Search,
+    /// The list shows search results instead of `dir`'s contents.
+    in_results: bool,
+}
+
+#[derive(Default)]
+struct Search {
+    root: Option<PathBuf>,
+    query: String,
+    /// Built lazily, on first use of the search box.
+    index: Option<Index>,
+    /// An index being built on a background thread.
+    pending: Option<Receiver<Index>>,
+    /// Number of matches, including those past `SEARCH_LIMIT`.
+    total: usize,
 }
 
 impl Browser {
-    fn new(dir: Option<PathBuf>) -> Self {
+    fn new(dir: Option<PathBuf>, search_root: Option<PathBuf>) -> Self {
         let mut b = Self {
             dir: None,
             items: Vec::new(),
             sel: Selection::default(),
             path_edit: String::new(),
             error: None,
+            search: Search {
+                root: search_root,
+                ..Search::default()
+            },
+            in_results: false,
         };
         b.navigate(dir);
         b
@@ -137,6 +160,7 @@ impl Browser {
     fn navigate(&mut self, dir: Option<PathBuf>) {
         self.sel.clear();
         self.error = None;
+        self.in_results = false;
         match &dir {
             Some(d) => match browser::list_dir(d) {
                 Ok(items) => self.items = items,
@@ -154,7 +178,10 @@ impl Browser {
         self.dir = dir;
     }
 
-    fn refresh(&mut self) {
+    fn refresh(&mut self, ctx: &egui::Context) {
+        if self.in_results {
+            return self.reindex(ctx);
+        }
         let sel = std::mem::take(&mut self.sel);
         self.navigate(self.dir.clone());
         self.sel = sel;
@@ -162,6 +189,9 @@ impl Browser {
     }
 
     fn can_go_up(&self) -> bool {
+        if self.in_results {
+            return false;
+        }
         match &self.dir {
             Some(d) => d.parent().is_some() || cfg!(windows),
             None => false,
@@ -179,6 +209,69 @@ impl Browser {
         let i = self.items.iter().position(|it| it.path == child)?;
         self.sel.select_only(i);
         Some(i)
+    }
+
+    fn set_search_root(&mut self, root: PathBuf, ctx: &egui::Context) {
+        self.search.root = Some(root);
+        self.search.index = None;
+        self.reindex(ctx);
+    }
+
+    /// Build the search index in the background. The old one, if any,
+    /// stays in use until the new one is ready.
+    fn reindex(&mut self, ctx: &egui::Context) {
+        let Some(root) = self.search.root.clone() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Index::build(&root));
+            ctx.request_repaint();
+        });
+        self.search.pending = Some(rx);
+    }
+
+    fn ensure_index(&mut self, ctx: &egui::Context) {
+        if self.search.index.is_none() && self.search.pending.is_none() {
+            self.reindex(ctx);
+        }
+    }
+
+    /// Pick up a finished index, and redo the search with it.
+    fn poll_index(&mut self) {
+        let Some(rx) = &self.search.pending else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(index) => {
+                self.search.index = Some(index);
+                self.search.pending = None;
+                if self.in_results {
+                    self.run_search();
+                }
+            }
+            Err(TryRecvError::Disconnected) => self.search.pending = None,
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+
+    /// Show the results for the current query, or go back to the folder
+    /// if the query is empty.
+    fn run_search(&mut self) {
+        if self.search.query.trim().is_empty() {
+            if self.in_results {
+                self.navigate(self.dir.clone());
+            }
+            return;
+        }
+        self.in_results = true;
+        self.sel.clear();
+        self.error = None;
+        (self.items, self.search.total) = match &self.search.index {
+            Some(idx) => idx.search(self.search.query.trim(), SEARCH_LIMIT),
+            None => (Vec::new(), 0),
+        };
     }
 
     /// Audio and playlist files among the selected items, in list order.
@@ -242,7 +335,7 @@ impl App {
             .or_else(dirs::home_dir)
             .or_else(|| std::env::current_dir().ok());
         let mut app = Self {
-            br: Browser::new(start_dir),
+            br: Browser::new(start_dir, cfg.search_root.clone()),
             saved_cfg: cfg.clone(),
             cfg,
             playlist: None,
@@ -443,10 +536,10 @@ impl App {
             self.request(Action::New, ctx);
         }
         if sc(Modifiers::NONE, Key::F5) {
-            self.br.refresh();
+            self.br.refresh(ctx);
         }
         if ctx.egui_wants_keyboard_input() {
-            return; // typing in the path box
+            return; // typing in the path or search box
         }
 
         let key = |m, k| ctx.input_mut(|i| i.consume_key(m, k));
@@ -677,6 +770,8 @@ impl App {
     fn browser_pane(&mut self, ui: &mut egui::Ui) {
         let pane_rect = ui.max_rect();
         let focused = self.focus == Pane::Browser;
+        let ctx = ui.ctx().clone();
+        self.br.poll_index();
 
         ui.horizontal(|ui| {
             if ui
@@ -687,7 +782,7 @@ impl App {
                 self.browse_up();
             }
             if ui.button("⟳").on_hover_text("Refresh (F5)").clicked() {
-                self.br.refresh();
+                self.br.refresh(&ctx);
             }
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.br.path_edit)
@@ -703,12 +798,15 @@ impl App {
                 }
             }
         });
+        self.search_bar(ui);
         ui.separator();
         if let Some(e) = &self.br.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
+        if self.br.in_results {
+            self.results_header(ui);
+        }
 
-        let ctx = ui.ctx().clone();
         let mut clicked: Option<(usize, Modifiers)> = None;
         let mut activated: Option<usize> = None;
         let mut drag_started: Option<usize> = None;
@@ -718,7 +816,7 @@ impl App {
         let show_up = self.br.can_go_up();
 
         egui::ScrollArea::vertical()
-            .id_salt(("browser_scroll", self.br.dir.clone()))
+            .id_salt(("browser_scroll", self.br.dir.clone(), self.br.in_results))
             .auto_shrink(false)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -778,6 +876,80 @@ impl App {
         {
             self.focus = Pane::Browser;
         }
+    }
+
+    /// The search-root pin and the search box.
+    fn search_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        ui.horizontal(|ui| {
+            let here = self.br.dir.clone().filter(|_| !self.br.in_results);
+            let root = self.br.search.root.clone();
+            let mut tip = "Search this folder and its subfolders".to_string();
+            if let Some(r) = &root {
+                tip += &format!("\n(now searching {})", r.display());
+            }
+            let pin = egui::Button::new("📌").selected(here.is_some() && here == root);
+            if ui
+                .add_enabled(here.is_some(), pin)
+                .on_hover_text(&tip)
+                .on_disabled_hover_text(&tip)
+                .clicked()
+                && let Some(dir) = here
+            {
+                self.br.set_search_root(dir, &ctx);
+                self.br.run_search();
+            }
+
+            let hint = match &root {
+                Some(r) => {
+                    let name = r.file_name().unwrap_or(r.as_os_str()).to_string_lossy();
+                    format!("Search {name}")
+                }
+                None => "To search, pick a folder with 📌".to_string(),
+            };
+            let edit = ui.add_enabled(
+                root.is_some(),
+                egui::TextEdit::singleline(&mut self.br.search.query)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(hint),
+            );
+            if edit.gained_focus() {
+                self.br.ensure_index(&ctx);
+            }
+            // Clicking back into the box returns to the results.
+            if edit.changed() || (edit.gained_focus() && !self.br.in_results) {
+                self.br.run_search();
+            }
+            // Enter moves to the first result, ready for Enter or arrows.
+            if edit.lost_focus()
+                && ui.input(|i| i.key_pressed(Key::Enter))
+                && self.br.in_results
+                && !self.br.items.is_empty()
+            {
+                self.br.sel.select_only(0);
+                self.focus = Pane::Browser;
+            }
+        });
+    }
+
+    fn results_header(&self, ui: &mut egui::Ui) {
+        let s = &self.br.search;
+        let root = s.root.as_deref().map(Path::display);
+        let root = root.map(|r| r.to_string()).unwrap_or_default();
+        ui.horizontal(|ui| {
+            if s.pending.is_some() {
+                ui.spinner();
+            }
+            let text = match (s.index.is_some(), s.total) {
+                (false, _) => format!("Indexing {root}…"),
+                (true, 0) => format!("No matches in {root}"),
+                (true, n) if n > SEARCH_LIMIT => {
+                    format!("First {SEARCH_LIMIT} of {n} matches in {root}")
+                }
+                (true, n) => format!("{n} match{} in {root}", if n == 1 { "" } else { "es" }),
+            };
+            ui.add(egui::Label::new(egui::RichText::new(text).weak()).truncate());
+        });
     }
 
     /// A small label following the mouse while dragging.
@@ -892,6 +1064,7 @@ impl App {
             self.cfg.window_size = Some([r.width(), r.height()]);
         }
         self.cfg.browse_dir = self.br.dir.clone().or(self.cfg.browse_dir.take());
+        self.cfg.search_root = self.br.search.root.clone();
         // Persist folder changes right away; window size only on exit.
         let mut cmp = self.cfg.clone();
         cmp.window_size = self.saved_cfg.window_size;

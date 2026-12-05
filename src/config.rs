@@ -11,6 +11,7 @@ pub struct Config {
     pub browse_dir: Option<PathBuf>,
     pub playlist_dir: Option<PathBuf>,
     pub last_playlist: Option<PathBuf>,
+    pub search_root: Option<PathBuf>,
     pub window_size: Option<[f32; 2]>,
 }
 

@@ -11,6 +11,7 @@ A small GUI for building `.m3u` playlists. The playlist is on the left and a fol
 - **Removing:** select tracks and press **Del** or **Backspace**, or click the faint 🗑 at the end of the row under the mouse.
 - **Selecting:** **Click**, **Ctrl-click** and **Shift-click** select several items, in either pane. Up/Down (with Shift) and Ctrl+A also work.
 - **Browser keys:** **Enter** opens a folder or adds the selected files. **Backspace** goes up a folder. **F5** refreshes. You can also type a path into the box at the top.
+- **Searching:** go to your music folder and click 📌 to make it the search root (it's remembered). Then type in the search box: it matches file and folder names anywhere under the root, ignoring case, and shows up to 100 results. Results work like any other list. Opening a folder from the results leaves them; click the search box to get them back, or clear it to return to the folder you were in. **Enter** in the search box jumps to the first result. The folder tree is indexed once, the first time you search; **F5** while viewing results re-indexes it.
 - **Saving:** **Ctrl+S** saves, **Ctrl+O** opens and **Ctrl+N** creates a new playlist. If there are unsaved changes, you're asked before switching playlists or quitting.
 
 Folders are never added wholesale. Tracks whose files don't exist are shown in red.
@@ -30,7 +31,7 @@ Supported audio extensions are in `AUDIO_EXTENSIONS` in `src/m3u.rs`.
 
 ## Remembered settings
 
-The last browser folder, playlist folder, playlist and window size are stored in:
+The last browser folder, search root, playlist folder, playlist and window size are stored in:
 
 - Windows: `%APPDATA%\RadioFreeMareep\config.json`
 - Linux: `~/.config/RadioFreeMareep/config.json`
