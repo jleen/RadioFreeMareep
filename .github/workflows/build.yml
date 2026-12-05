@@ -24,6 +24,10 @@ jobs:
           - os: ubuntu-22.04
             artifact: radiofreemareep-linux-x86_64
             binary: radiofreemareep
+          # macos-latest is Apple Silicon, so this build is arm64 only.
+          - os: macos-latest
+            artifact: radiofreemareep-macos-arm64
+            binary: radiofreemareep
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
