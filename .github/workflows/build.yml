@@ -17,17 +17,17 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: radiofreemareep-windows-x86_64
-            binary: radiofreemareep.exe
+            artifact: RadioFreeMareep-windows-x86_64
+            binary: RadioFreeMareep.exe
           # Build on the oldest supported Ubuntu: a Linux binary only runs on
           # systems whose glibc is at least as new as the one it was built against.
           - os: ubuntu-22.04
-            artifact: radiofreemareep-linux-x86_64
-            binary: radiofreemareep
+            artifact: RadioFreeMareep-linux-x86_64
+            binary: RadioFreeMareep
           # macos-latest is Apple Silicon, so this build is arm64 only.
           - os: macos-latest
-            artifact: radiofreemareep-macos-arm64
-            binary: radiofreemareep
+            artifact: RadioFreeMareep-macos-arm64
+            binary: RadioFreeMareep
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -37,17 +37,27 @@ jobs:
       - run: cargo build --release
       - name: Show minimum glibc
         if: runner.os == 'Linux'
-        run: objdump -T target/release/radiofreemareep | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+        run: objdump -T target/release/RadioFreeMareep | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: target/release/${{ matrix.binary }}
+      # Release assets are zips so that every platform's executable keeps the
+      # name RadioFreeMareep (and, on Linux and macOS, its executable bit).
+      - name: Zip for release
+        shell: bash
+        working-directory: target/release
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "$GITHUB_WORKSPACE/${{ matrix.artifact }}.zip" "${{ matrix.binary }}"
+          else
+            zip "$GITHUB_WORKSPACE/${{ matrix.artifact }}.zip" "${{ matrix.binary }}"
+          fi
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp "target/release/${{ matrix.binary }}" "${{ matrix.artifact }}${{ runner.os == 'Windows' && '.exe' || '' }}"
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "" || true
-          gh release upload "$GITHUB_REF_NAME" "${{ matrix.artifact }}"* --clobber
+          gh release upload "$GITHUB_REF_NAME" "${{ matrix.artifact }}.zip" --clobber

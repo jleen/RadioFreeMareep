@@ -52,12 +52,14 @@ sudo apt install gcc-mingw-w64-x86-64
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-GitHub Actions builds Windows, Linux and macOS (Apple Silicon) on every push; the binaries are listed under the run's **Artifacts**. Pushing a `v*` tag attaches the binaries to a GitHub release.
+GitHub Actions builds Windows, Linux and macOS (Apple Silicon) on every push; the binaries are listed under the run's **Artifacts**. Pushing a `v*` tag attaches them to a GitHub release, one zip per platform. Every platform's executable is named `RadioFreeMareep` (`RadioFreeMareep.exe` on Windows).
 
 On Linux the native file dialogs go through the XDG desktop portal, which a normal GNOME or KDE desktop provides.
 
-The macOS build is a plain unsigned executable, not an `.app` bundle. After downloading it, make it executable and clear the quarantine flag, then run it from Terminal:
+The macOS build is a plain unsigned executable named `RadioFreeMareep`, not an `.app` bundle. After unzipping it, make it executable and clear the quarantine flag, then run it from Terminal:
 
 ```bash
-chmod +x radiofreemareep-macos-arm64 && xattr -d com.apple.quarantine radiofreemareep-macos-arm64
+chmod +x RadioFreeMareep && xattr -d com.apple.quarantine RadioFreeMareep
 ```
+
+(On Linux, the `chmod +x` is needed for files from the run's Artifacts, which don't keep the executable bit.)

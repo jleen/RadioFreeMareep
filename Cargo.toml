@@ -4,6 +4,10 @@ version = "0.1.0"
 description = "A small GUI for building m3u playlists"
 edition = "2024"
 
+[[bin]]
+name = "RadioFreeMareep"
+path = "src/main.rs"
+
 [dependencies]
 dirs = "7.0.0"
 eframe = "0.38.0"
