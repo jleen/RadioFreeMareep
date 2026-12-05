@@ -19,7 +19,9 @@ jobs:
           - os: windows-latest
             artifact: radiofreemareep-windows-x86_64
             binary: radiofreemareep.exe
-          - os: ubuntu-latest
+          # Build on the oldest supported Ubuntu: a Linux binary only runs on
+          # systems whose glibc is at least as new as the one it was built against.
+          - os: ubuntu-22.04
             artifact: radiofreemareep-linux-x86_64
             binary: radiofreemareep
     runs-on: ${{ matrix.os }}
@@ -29,6 +31,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - run: cargo build --release
+      - name: Show minimum glibc
+        if: runner.os == 'Linux'
+        run: objdump -T target/release/radiofreemareep | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

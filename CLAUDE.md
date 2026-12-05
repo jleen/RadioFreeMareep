@@ -38,7 +38,7 @@ A small Rust + egui (eframe 0.38) GUI for building `.m3u` playlists. The playlis
 - Tests, lint and formatting: `cargo test`, `cargo clippy --all-targets` and `cargo fmt`. All three are expected to be clean.
 - Windows-only tests (drive letters, case-insensitivity, UNC paths) are in `m3u::windows_tests` and only run on Windows. CI covers them.
 - To cross-compile the Windows build: `rustup target add x86_64-pc-windows-gnu`, then `apt install gcc-mingw-w64-x86-64`, then `cargo build --release --target x86_64-pc-windows-gnu`. Check with `x86_64-w64-mingw32-objdump -p` that it imports only system DLLs.
-- CI (`.github/workflows/build.yml`) tests and builds on windows-latest and ubuntu-latest. Pushing a `v*` tag attaches the binaries to a GitHub release.
+- CI (`.github/workflows/build.yml`) tests and builds on windows-latest and ubuntu-22.04. The Linux job is pinned to the oldest supported Ubuntu on purpose: the binary needs a glibc at least as new as the build machine's, and ubuntu-latest broke Linux Mint (`GLIBC_2.43 not found`). When GitHub retires 22.04, move to the next-oldest LTS, or to `cargo zigbuild --target x86_64-unknown-linux-gnu.2.31` to pin the glibc version independently of the runner. Pushing a `v*` tag attaches the binaries to a GitHub release.
 - To run the GUI headless in a cloud container:
   - Install `libxkbcommon-x11-0`, `mesa-vulkan-drivers` and `xdotool` (plus `fonts-noto-cjk` to see CJK text).
   - Start `Xvfb :99`.
